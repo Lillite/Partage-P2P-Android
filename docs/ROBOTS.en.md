@@ -143,7 +143,7 @@ The table is sorted by file name, in the same order as the French one (checked b
 | Robot | File | Trigger | What it checks or produces |
 |---|---|---|---|
 | APK audit | `audit-apk.yml` | push to `main`, every Monday, PRs touching this robot | MobSF: final manifest, exported components, permissions |
-| Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability, UnRAR native tests, APKs signed with the fixed key in a separate job, component list (SBOM) in another; pre-release on every push to `main`; no tag publishes one (see "Publish the final version") |
+| Build and tests | `build.yml` | every push and PR | native engine (4 targets, cached), all JVM tests including aMule and i2psnark interoperability (the eD2k and BitTorrent tests in parts on separate machines, see "Tests in parts"), UnRAR native tests, APKs signed with the fixed key in a separate job, component list (SBOM) in another; pre-release on every push to `main`; no tag publishes one (see "Publish the final version") |
 | Release candidate trials | `candidate.yml` | by hand | VE-1, VE-19 to VE-23, VE-26, VE-32 and VE-33: the published APK of the release candidate, nothing rebuilt, on an emulator: first installation, refused permissions, network cut 20 times, app killed 20 times, full storage, monkey, stops and restarts, backup and restore, every page, built-in update, SD card removed, WebTorrent, quick settings tiles and a 25-minute film; then a 5-hour run with every network and the I2P router on, memory read every 5 minutes |
 | Public tracker catalogue | `catalogue-trackers.yml` | every day | reads public lists, tests the trackers, publishes the bundled catalogue |
 | Signing key | `cle-signature.yml` | manual, once | creates the app's fixed key in the repository secrets |
@@ -168,7 +168,7 @@ The table is sorted by file name, in the same order as the French one (checked b
 | Performance | `performances.yml` | push to `main`, merge queue, ready PR, every Monday | optimised build (R8) on an Android 16 emulator: start-up profile, cold start with and without profile, smoothness, memory; comparison with `main`, warning beyond 25 %, never blocking; the reference (main) is measured right after on the same emulator (PF-H9): every measure on `main`, only the suspicious ones on a PR and in the merge queue; on Mondays, the reference is the previous Monday's commit, every measure (#368); BitTorrent and eMule speed benches against fake sources, blocking: a drop below `config/vitesse.txt`, confirmed by a second measurement, is refused (VT-M4) |
 | Public dashboards and website | `publier-tableaux.yml` | called by interoperability, performance and reproducible build; push to `main` (docs, site); every hour when something changed; by hand | only robot publishing to GitHub Pages: dashboards then project website, publishing blocked if a check fails |
 | Publish the final version | `publier-version.yml` | by hand, by the repository owner only | compiles nothing: takes a pre-release already tried (`vX.Y.Z-build.NNNNN`, without "-alpha"), checks its files, digests, signature, attestations, version number, the presence of the optimised build and every robot started by its arrival on `main`, then marks it "Latest"; without the version typed in "confirmer" it is a dry run and nothing is published. A merge while the robots run cancels most of them: leave `main` alone until they end (about 2 hours), or use "Re-run" on the cancelled run; a manual start does not count |
-| Code quality | `qualite.yml` | push to `main`, merge queue, ready PR, by hand | Detekt with the ktlint rules (only new issues fail, baseline `config/detekt/baseline.xml`), test coverage by Kover module by module, 16 KB memory pages of the APK's native libraries |
+| Code quality | `qualite.yml` | push to `main`, merge queue, ready PR, by hand | Detekt with the ktlint rules (only new issues fail, baseline `config/detekt/baseline.xml`), test coverage by Kover module by module (same parts as the tests, reports merged), 16 KB memory pages of the APK's native libraries |
 | Report relay | `relais.yml` | PRs touching `relais/` | Worker tests; deployment on `main` when the secrets exist |
 | Bot re-runs | `relance.yml` | end of a bot in its list (build, Android tests, parity, performance, quality, lint, CodeQL, APK audit, fuzzing, CI security, dependencies, Scorecard, origins, personal data, eMuleAI, relay, DHT watch, releases, RS bench) | re-runs only jobs that fell over for an infrastructure failure (lost GitHub machine, network cut, Maven Central saturated, emulator that never boots), twice at most; a real failure (test, build, a tool's finding) is never re-run and stays red; a native stop (glibc messages such as "malloc(): " or "double free", SIGSEGV, SIGABRT, exit codes 132 to 134, 136 and 139, sanitizers, ctest, Rust, JVM crash) is always a real failure, even if the log also shows a network cut; the script copied into the log is not read, and in the emulator's system logs (logcat) only a crash that names the app counts and no failure sign is read (`test_relance_plantages.py`); logs are read by `journal_job` (`.github/scripts/journal-job.sh`), which works with every gh version, including those that refuse a log containing terminal escape sequences |
 | Release notes and order | `releases.yml` | PR, merge queue, push to `main` (notes, script), every day, by hand | tests of `releases.py`, dry run; on `main`, puts releases back in order and writes their full FR and EN notes; warns when a new item has no English translation |
@@ -239,6 +239,36 @@ a rerun fails the task. A test name with a space (Kotlin function in backticks) 
 it stays strict. A line is removed from the
 list as soon as the cause is fixed: the test becomes strict again. Listing a test requires an open
 ticket that looks for the cause, never a reason such as "flaky".
+
+### Tests in parts
+
+Measured on 2 Jan. 2027 over 7 ready PRs: the full check took about 1 h 30, 76 min of which was a
+single step of "Build and tests". The eD2k tests against aMule (42 min) and then the BitTorrent
+tests (31 min) ran one after the other there, on purpose: aMule stalls when the machine is loaded.
+"Test coverage" ran the same tests again in the same order (73 to 78 min).
+
+Since then these two modules run in parts, each alone on its own machine: 3 parts for `net-ed2k`,
+2 for `net-bittorrent` (jobs `tests-parties` in `build.yml` and `couverture-parties` in
+`qualite.yml`). Nothing is removed or lightened:
+
+- `-Ppartie=:module:i/n` (`build.gradle.kts`) keeps, in that module, only the test classes whose
+  outer class name falls in part `i` (CRC32 of the name, remainder of the division by `n`). Each
+  class falls in exactly one part, always the same; its inner classes follow it. Each part writes
+  `build/parties/<task>.txt`: classes seen (`=`) and kept (`+`).
+- `.github/scripts/verifier-parties.py` (jobs "Tests en parties, complets" and "Couverture des
+  tests") fails if a part is missing or failed, if the parts did not see the same classes, or if a
+  class did not run exactly once.
+- `.github/scripts/tests/test_parties_workflows.py` rejects a part forgotten in a matrix, a
+  different `--attendus`, or a module in parts still run by the job for the other modules.
+- Every part has the same environment as the build job (`.github/actions/env-tests`: NDK, aMule,
+  socket buffers, i2psnark, BiglyBT, qbittorrent-api).
+- Coverage: each part uploads its Kover binary reports; `fusion-couverture.py` merges them with
+  `kover-cli` (same version as the plugin, checksum verified), then the report is built without
+  running the tests again, with the project's Kover settings.
+- The `main` release also waits for "Tests en parties, complets".
+
+Adding a part: one line in both matrices and the number in both `--attendus`; the robots' test
+checks that everything matches.
 
 ### Heavy robots only on ready PRs
 

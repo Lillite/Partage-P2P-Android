@@ -184,3 +184,46 @@ subprojects {
         }
     }
 }
+
+// Tests en parties (CI, cahier « contrôle plus court », 2 janv. 2027) : -Ppartie=:net-ed2k:2/3 ne
+// lance, dans ce module, que les classes de test dont le nom (classe englobante) tombe dans la
+// part 2 sur 3 (CRC32 du nom). Chaque classe tombe dans une seule part, toujours la même. Chaque
+// part écrit dans build/parties/<tâche>.txt toutes les classes vues (« = ») et celles gardées
+// (« + ») : .github/scripts/verifier-parties.py refuse la série si une classe manque ou tourne
+// deux fois. Sans la propriété, rien ne change. Aucun test n'est retiré ni allégé.
+providers.gradleProperty("partie").orNull?.let { partie ->
+    val m = Regex("^(:[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)*):(\\d+)/(\\d+)$").matchEntire(partie)
+        ?: throw GradleException("partie : attendu :module:i/n, reçu « $partie »")
+    val (chemin, iTexte, nTexte) = m.destructured
+    val i = iTexte.toInt()
+    val n = nTexte.toInt()
+    if (n < 2 || i !in 1..n) throw GradleException("partie : i doit être entre 1 et n, et n au moins 2 (« $partie »)")
+    project(chemin).tasks.withType<Test>().configureEach {
+        val vues = java.util.concurrent.ConcurrentSkipListSet<String>()
+        val gardees = java.util.concurrent.ConcurrentSkipListSet<String>()
+        val liste = project.layout.buildDirectory.file("parties/$name.txt")
+        inputs.property("partie", partie)
+        outputs.file(liste)
+        // Une part peut ne garder aucune classe (petit module) : c'est verifier-parties.py, pas
+        // Gradle, qui juge alors que toutes les classes ont bien tourné ailleurs.
+        failOnNoDiscoveredTests.set(false)
+        exclude { e ->
+            if (e.isDirectory || !e.name.endsWith(".class")) return@exclude false
+            val classe = e.relativePath.pathString.removeSuffix(".class").substringBefore('$').replace('/', '.')
+            val crc = java.util.zip.CRC32().apply { update(classe.toByteArray(Charsets.UTF_8)) }.value
+            val garder = (crc % n).toInt() == i - 1
+            vues += classe
+            if (garder) gardees += classe
+            !garder
+        }
+        doLast {
+            val f = liste.get().asFile
+            f.parentFile.mkdirs()
+            f.writeText(buildString {
+                appendLine("# partie $partie")
+                vues.forEach { appendLine("= $it") }
+                gardees.forEach { appendLine("+ $it") }
+            })
+        }
+    }
+}
