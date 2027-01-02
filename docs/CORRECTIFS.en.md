@@ -49,6 +49,7 @@ The `verifier-origines.py` check requires a section in the French document for e
 | libtorrent 0023-one-connect-boost-for-all-torrents | +16 / −1 | `session_impl.hpp`, `session_interface.hpp`, `torrent.cpp` | `DemarrageRapideTest.torrentsStartedTogetherShareTheBurst` (OPT-16) |
 | libtorrent 0019-webrtc-follows-listen-interfaces | +42 / −0 | `rtc_signaling.cpp` | `AdressesAnnonceesTest` (VP-1) |
 | libtorrent 0024-shared-listen-port-and-announce-port | +82 / −5 | `session_impl.cpp`, `bt_peer_connection.cpp`, `kademlia/node.cpp` | `PortSansBoxBtTest` (TM-11) |
+| libtorrent 0026-call-peers-again-after-a-network-change | +97 / −1 | `session_impl.cpp`, `torrent.cpp`, `peer_list.cpp`, `settings_pack.cpp` | `RepriseReseauTest`, `NetworkChangeSettingTest` (CX-65) |
 | libtorrent 0027-flush-a-copied-file-before-its-original-goes | +76 / −0 | `copy_file.cpp`, `test_copy_file.cpp` | data: C++ tests `test_copy_file` (`native/tests/tests-libtorrent.sh`, Linux engine CI) (DG-71) |
 | i2pd 0001-sam-subsession-datagram-version | +21 / −3 | `Datagram.cpp`, `Datagram.h`, `SAM.cpp` | SAM 3.3 conformance: review of i2pd's code (not testable without the I2P network) |
 | i2pd 0002-reseed-answer-timeout | +48 / −0 | `Reseed.cpp`, `Reseed.h` | start never held: `I2pReseedTimeoutTest` |
@@ -525,6 +526,19 @@ flags. Checked on libtorrent's RC_2_1 branch on 24 Dec.:
   announce, in the same lookup, so that the uTP port stays known; IPv6 ones keep the listen port. With `announce_port` at 0, only (1) changes anything.
 - **Check.** `PortSansBoxBtTest`: STUN connections leaving from the listen port, public port received by a
   local tracker and DHT node, uTP announce still there, original port announced again afterwards.
+- **Upstream.** Not proposed.
+
+### 0026-call-peers-again-after-a-network-change
+
+- **Goal.** CX-65: download again at once when the phone changes network.
+- **Patch.** The `network_change` setting ("number duration families addresses", empty by default) tells of a
+  change of network. Peers lost, or called in vain, within that duration may be called again at once, without
+  waiting for `min_reconnect_time` nor keeping a failure; those that gave the most come first. The pace of the
+  calls does not change. When addresses are given, they are those of the device: connections made from any other
+  one are closed, except I2P. The families (4, 6) are for those that do not say where they leave from (uTP,
+  connections being opened).
+- **Check.** `RepriseReseauTest`: twelve sources cut are back in less than 5 s (30 s without the patch), the same
+  after 3 s without a network; a connection left on the old address is made again, once.
 - **Upstream.** Not proposed.
 
 ### 0027-flush-a-copied-file-before-its-original-goes

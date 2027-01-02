@@ -310,8 +310,11 @@ public class Transfer {
     }
 
     final boolean wantMorePeers() {
-        return !isPaused() && !isFinished() && policy.numConnectCandidates() > 0;
+        return !isPaused() && !isFinished() && session.hasNetwork() && policy.numConnectCandidates() > 0;
     }
+
+    /** CX-66, see {@link Policy#networkChanged}. */
+    void networkChanged(long now, long windowMs) { policy.networkChanged(now, windowMs); }
 
     void addStats(Statistics s) {
         stat.add(s);

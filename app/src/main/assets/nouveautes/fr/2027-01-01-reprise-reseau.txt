@@ -1,0 +1,4 @@
+## 2027-01-01
+# Reprise plus rapide entre Wi-Fi et données mobiles
+- Quand le téléphone change de réseau, eMule et BitTorrent rappellent tout de suite leurs sources, les plus rapides en premier
+- De retour en Wi-Fi, BitTorrent ne continue plus sur les données mobiles

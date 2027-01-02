@@ -219,6 +219,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         settings = torrentSettings(Link.WIFI),
         outsideWays = outsideWays,
     ).also { t ->
+        t.liveAddresses = ::liveAddresses // CX-65
         t.openWithoutBox = { prefs.settings.value.openWithoutBox }
         // the system can also free cached data of other apps for a download
         val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
@@ -394,7 +395,7 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         sealer = runCatching { KeystoreSealer() }.getOrNull(),
         networkKey = ::networkKey,
         onPortsMoved = ::ed2kPortsMoved,
-        liveAddresses = ::defaultNetworkAddresses,
+        liveAddresses = ::liveAddresses,
         deviceTxBytes = { android.net.TrafficStats.getTotalTxBytes().takeIf { it >= 0 } },
         onFinished = { file, cat ->
             scope.launch(Dispatchers.IO) { FinishedFiles.onFinished(context, file, prefs.settings.value.emule.finishedFolder, cat?.folder) }
@@ -973,6 +974,20 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
         cm.getLinkProperties(cm.activeNetwork)?.linkAddresses?.map { it.address }?.toSet().orEmpty()
     }.getOrDefault(emptySet())
+
+    /**
+     * What a connection may leave from now (CX-1, CX-65, CX-66): as above, with the IPv4 address a mobile
+     * network without IPv4 translates. Never beside a VPN's addresses: that one is not the VPN's.
+     */
+    private fun liveAddresses(): Set<java.net.InetAddress> {
+        val listed = defaultNetworkAddresses()
+        if (vpnUp()) return listed
+        return runCatching {
+            fr.lillite.partage.core.net.NetworkMove.withTranslated(listed) {
+                java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces()).flatMap { java.util.Collections.list(it.inetAddresses) }
+            }
+        }.getOrDefault(listed)
+    }
 
     private fun gateway(): java.net.InetAddress? = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
@@ -2245,6 +2260,9 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
     fun onNetworkLost() {
         phoneOnline = false
         networkValidated = false
+        // CX-65, CX-66: who is lost or called in vain from now on is not to blame
+        torrent.networkLost()
+        ed2k.networkLost()
         tellI2pNetwork(I2pService.NETWORK_LOST)
     }
 
@@ -2278,7 +2296,16 @@ class Engines(private val context: Context, val prefs: Prefs, private val rescue
      * switch: BitTorrent reopens its sockets and announces again, eMule logs in again on the new
      * network and reopens its ports, once, when it settles.
      */
-    fun onNetworkChanged() = networkDebouncer.onAddressesChanged()
+    fun onNetworkChanged() = networkDebouncer.onAddressesChanged(networkValidated)
+
+    /** CX-65, CX-66: the phone's default network is another one, whatever its addresses. */
+    fun onNetworkReplaced() {
+        torrent.networkReplaced()
+        ed2k.networkReplaced()
+    }
+
+    /** CX-67: the default network is one Android has not checked yet (the one before may have been). */
+    fun onNetworkNotValidated() { networkValidated = false }
 
     /** Android validated the default network: a pending recovery runs now (CX-4). */
     fun onNetworkValidated() {
