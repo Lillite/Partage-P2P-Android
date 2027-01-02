@@ -1,0 +1,35 @@
+# RS-151 à RS-156, RS-160 (cahier RS lot 20) : relève une fois de vraies pages des sites publics
+# à lire (.github/capture/sites.tsv), pour écrire les lecteurs de l'appli contre elles et en garder
+# des pages de test. Une demande à la fois, trois secondes d'écart, deux pages de détail au plus par
+# recherche, aucun défi anti-robots contourné. Rien n'est publié : les pages vont dans l'artefact
+# de l'exécution (14 jours). Tourne à la main, ou sur une PR qui change la liste ou le script.
+name: Relevé des pages de sites
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/capture/sites.tsv'
+      - '.github/scripts/capturer_sites.py'
+      - '.github/workflows/releve-sites.yml'
+permissions:
+  contents: read
+concurrency:
+  group: releve-sites-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  relever:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests du script
+        run: .github/scripts/sans-commandes.sh python3 -I -m unittest discover -s .github/scripts -p "test_capturer_sites.py" -v
+      - name: Relevé
+        run: python3 -I .github/scripts/capturer_sites.py --dossier "$RUNNER_TEMP/pages" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pages-sites
+          path: ${{ runner.temp }}/pages
+          retention-days: 14

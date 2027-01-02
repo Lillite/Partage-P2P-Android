@@ -11,7 +11,14 @@ object NativeTrackers {
         PassThePopcorn, BroadcasTheNet, HDBits, BeyondHD, MTeamTp, Nebulance, GazelleGames, AnimeBytes, MyAnonamouse, RetroFlix,
         TorrentSyndikat, SceneHD, IPTorrents, TorrentDay, SpeedCD, BakaBT, PreToMe, XSpeeds, Libble, Uniotaku, NorBits, ImmortalSeed,
         RevolutionTT, TorrentBytes, BitHDTV, Shazbat, PixelHD, Anidub, Anidex,
+        // public sites written for this app (RS-151, RS-153, RS-154)
+        DivxTotal, EpubLibre, DonTorrent, TamilMv, Anilibria,
     )
     private val byId = ALL.associateBy { it.id }
     fun get(id: String): NativeTracker? = byId[id]
+
+    private val byHandHosts = ALL.filter { it.byHand }.flatMap { it.links }.map { NativeTracker.host(it) }.toSet()
+
+    /** RS-166: [url] is a page of a site whose downloads only the user can do, in the browser. */
+    fun byHand(url: String): Boolean = NativeTracker.host(url) in byHandHosts
 }

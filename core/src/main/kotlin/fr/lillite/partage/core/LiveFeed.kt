@@ -195,7 +195,7 @@ class LiveFeed(private val max: Int = LIVE_FEED_MAX, paces: File? = null) {
                 val every = maxOf(source.recentEveryMillis, everyMillis(source)) * factor
                 val wait = pace.wait(source.name, every)
                 if (wait > 0) delay(minOf(wait, 15_000L))
-                else if (pace.claim(source.name, every, keep = source.feedOrigin == FeedOrigin.ACCOUNTS)) ask(source, every, timeoutMillis)
+                else if (pace.claim(source.name, every, keep = source.recentEveryMillis >= FeedRhythm.ACCOUNTS_MS || source.feedOrigin == FeedOrigin.ACCOUNTS)) ask(source, every, timeoutMillis)
             }
         }
     }

@@ -1,0 +1,4 @@
+## 2027-01-02
+# Cinq sites de plus dans la recherche et le Flux
+- DivxTotal et DonTorrent (films et séries en espagnol), ePubLibre (livres en espagnol), TamilMV (films de l'Inde du Sud) et AniLibria (anime doublés en russe) sont cherchés avec les autres, et leurs nouveautés peuvent alimenter le Flux.
+- DonTorrent vérifie chaque téléchargement dans le navigateur : l'appli montre ses résultats, et le téléchargement se fait sur la page du site.

@@ -34,6 +34,7 @@ on:
       - Vitrine du site
       - Listes publiques
       - Sites publics
+      - Relevé des pages de sites
       - Mise à jour par-dessus
     types: [completed]
   # Règles de Detekt changées sur main : chaque PR ouverte testée avant est revue (verdict.py,

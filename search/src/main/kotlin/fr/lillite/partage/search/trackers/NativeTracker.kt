@@ -54,10 +54,15 @@ abstract class NativeTracker : SiteInfo {
     open val delayMs: Long = 0
     /** False for sites that only give one page of results. */
     open val pageable: Boolean = true
+    /** True when only the user can download, on the site's page: never offered to the automatic rules. */
+    open val byHand: Boolean = false
     override fun defaultConfig(): Map<String, Any?> = settings.associate { (it["name"] as String) to it["default"] }
 
     /** One page of results; an empty list ends the search. */
     abstract suspend fun search(ctx: Ctx, query: SearchQuery, page: Int): List<SearchHit>
+
+    /** The walk through the results of a site whose pages of results are not its own pages; null = [search], page by page. */
+    open fun pager(ctx: Ctx, query: SearchQuery): SearchPager? = null
 
     /** Headers the site wants on the .torrent download (an API key…). */
     open fun downloadHeaders(ctx: Ctx, url: String): Map<String, String> = emptyMap()
@@ -177,8 +182,11 @@ class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirr
     PagedSearchSource, DownloadSource, fr.lillite.partage.core.RecentSource {
     override val name = tracker.name
     override val network = NetworkId.BITTORRENT
-    override val liveEveryMillis = fr.lillite.partage.core.LiveSearch.CAREFUL_MS
-    override val feedOrigin = fr.lillite.partage.core.FeedOrigin.ACCOUNTS
+    /** RS-151: a public site follows the rules of public sites, as with a definition. */
+    private val careful = tracker.type != "public"
+    override val liveEveryMillis = if (careful) fr.lillite.partage.core.LiveSearch.CAREFUL_MS else fr.lillite.partage.core.LiveSearch.PUBLIC_MS
+    override val feedOrigin = if (careful) fr.lillite.partage.core.FeedOrigin.ACCOUNTS else fr.lillite.partage.core.FeedOrigin.SITES
+    /** RS-165: a page of news is read every 30 minutes at most, public site or not. */
     override val recentEveryMillis = fr.lillite.partage.core.FeedRhythm.ACCOUNTS_MS
     /** The site's latest uploads: its search without words (Prowlarr's RSS sync). */
     override suspend fun recent(): List<SearchHit> = fetch(SearchQuery.RECENT, 0, recent = true)
@@ -187,8 +195,11 @@ class NativeSource(val tracker: NativeTracker, config: Map<String, String>, mirr
         .let { if (it.endsWith("/")) it else "$it/" }
     private val ctx = NativeTracker.Ctx(tracker, site, this.config, client, this)
 
-    override fun pager(query: SearchQuery): SearchPager =
-        NumberedPager(maxPages = if (tracker.pageable) SitePolicy.CAREFUL_PAGES else 1) { page -> fetch(query, page) }
+    override fun pager(query: SearchQuery): SearchPager {
+        val own = if (query.plainText.isBlank()) null else tracker.pager(ctx, query)
+        val most = if (careful) SitePolicy.CAREFUL_PAGES else fr.lillite.partage.search.cardigann.CardigannSource.MAX_PAGES
+        return own ?: NumberedPager(maxPages = if (tracker.pageable) most else 1) { page -> fetch(query, page, recent = query.recent) }
+    }
 
     private suspend fun fetch(query: SearchQuery, page: Int, recent: Boolean = false): List<SearchHit> {
         val missing = tracker.requiredFields.filter { config[it].isNullOrBlank() }
