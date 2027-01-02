@@ -48,7 +48,10 @@ class ServerRestsTest {
         // closed by who knows what (a captive portal): rests, never given up
         repeat(8) { rests.refused("b:2", RefusalKind.REFUSED, t0, sure = false) }
         assertFalse(rests["b:2"]!!.stopped)
-        assertFalse("trente minutes au plus", rests.resting("b:2", t0 + 30 * minute))
+        assertTrue("deux heures après beaucoup de refus douteux", rests.resting("b:2", t0 + 119 * minute))
+        assertFalse(rests.resting("b:2", t0 + 120 * minute))
+        repeat(6) { rests.refused("e:5", RefusalKind.REFUSED, t0, sure = false) }
+        assertFalse("trente minutes au plus", rests.resting("e:5", t0 + 30 * minute))
         rests.refused("c:3", RefusalKind.BANNED, t0)
         rests.save()
         // another network: only what the servers did for sure is kept

@@ -10,7 +10,12 @@ import java.util.concurrent.ConcurrentHashMap
  * under its lock, except [networkChanged], [answered] and the readers.
  */
 @Suppress("TooManyFunctions") // small events and questions about the same few maps
-internal class ServerTrials(private val rests: ServerRests, private val now: () -> Long) {
+internal class ServerTrials(
+    private val rests: ServerRests,
+    private val now: () -> Long,
+    /** "ip:port" of a server, the same for its name and its address. */
+    private val endpoint: (String) -> String = { it },
+) {
     /** "Smart reconnect": a server that just dropped us is not tried again for 2 minutes. */
     private val failedAt = ConcurrentHashMap<String, Long>()
 
@@ -36,7 +41,10 @@ internal class ServerTrials(private val rests: ServerRests, private val now: () 
     private var lastCutAt = Long.MIN_VALUE / 2
 
     /** Closes that may be refusals, judged a little later: a network going down closes every link too. */
-    private class Refusal(val slot: ServerSlot, val kind: RefusalKind, val at: Long, val said: String)
+    private class Refusal(val slot: ServerSlot, val kind: RefusalKind, val at: Long, val said: String, val clean: Boolean)
+
+    /** Links reset in a row shortly after the login: one may be the network's fault, several are not. */
+    private val resets = ConcurrentHashMap<String, Int>()
     private val refusals = ArrayList<Refusal>()
 
     fun failed(id: String) { failedAt[id] = now() }
@@ -50,12 +58,27 @@ internal class ServerTrials(private val rests: ServerRests, private val now: () 
     fun justLeft(id: String): Boolean = now() - (leftAt[id] ?: return false) < Ed2kServers.LEFT_GAP
 
     /** Not at rest, and not one that cut us a moment ago. */
-    fun welcome(id: String): Boolean = !(id in cutShort && recentlyFailed(id)) && !rests.resting(id, now())
+    fun welcome(id: String): Boolean = !(id in cutShort && recentlyFailed(id)) && !atRest(id)
+
+    /** At rest, under this name or the other one of the same server (listed by name and by address). */
+    fun atRest(id: String): Boolean = twins(id).any { it.resting(now()) }
+
+    private fun twins(id: String): List<ServerRest> {
+        val all = rests.all().ifEmpty { return emptyList() }
+        val here = endpoint(id)
+        return all.filter { it.id == id || endpoint(it.id) == here }
+    }
+
+    /** The name under which the refusals of this server are counted. */
+    private fun counted(id: String): String = if (rests[id] != null) id else twins(id).firstOrNull()?.id ?: id
+
+    private fun clearRests(id: String) = (twins(id).map { it.id } + id).forEach(rests::clear)
 
     /** The user wants [id] tried again. */
     fun forgive(id: String) {
-        rests.clear(id)
+        clearRests(id)
         failedAt.remove(id)
+        resets.remove(id)
         leftAt.remove(id)
         doubtful.remove(id)
         cutShort.remove(id)
@@ -67,6 +90,7 @@ internal class ServerTrials(private val rests: ServerRests, private val now: () 
         networkAt = now()
         rests.networkChanged()
         doubtful.clear()
+        resets.clear()
     }
 
     /** [id] sent something: the network works, and tries that failed without a culprit no longer wait longer. */
@@ -80,7 +104,7 @@ internal class ServerTrials(private val rests: ServerRests, private val now: () 
         if (!ServerRests.explains(text)) return
         said[slot.entry.id] = text
         if (!ServerRests.saysBanned(text)) return
-        rests.refused(slot.entry.id, RefusalKind.BANNED, now(), text)
+        rests.refused(counted(slot.entry.id), RefusalKind.BANNED, now(), text)
         rests.save()
         Journal.w(TAG, "Serveur ${slot.entry.name} : il annonce un bannissement, plus aucun essai automatique : $text")
     }
@@ -99,14 +123,11 @@ internal class ServerTrials(private val rests: ServerRests, private val now: () 
         }
         val clean = code == ErrorCode.END_OF_STREAM
         val kind = when {
-            // a reset or a timeout may come from the network; a clean end comes from the server
-            slot.loggedIn -> if (short && clean) RefusalKind.CUT else return false
-
+            slot.loggedIn -> if (short) RefusalKind.CUT else return false
             clean -> RefusalKind.REFUSED
-
             else -> RefusalKind.SILENT
         }
-        refusals += Refusal(slot, kind, t, why)
+        refusals += Refusal(slot, kind, t, why, clean || !slot.loggedIn)
         return true
     }
 
@@ -140,10 +161,11 @@ internal class ServerTrials(private val rests: ServerRests, private val now: () 
 
     private fun sentence(r: Refusal) {
         val id = r.slot.entry.id
-        val sure = proven(r)
+        // a clean end comes from the server; a reset or a timeout may come from the network, unless it happens again
+        val sure = proven(r) && (r.clean || resets.merge(id, 1, Int::plus)!! >= RESETS_SURE)
         if (!sure) doubt(id)
         if (!sure && r.kind == RefusalKind.SILENT) return
-        val rest = rests.refused(id, r.kind, r.at, r.said, sure && r.kind != RefusalKind.SILENT)
+        val rest = rests.refused(counted(id), r.kind, r.at, r.said, sure && r.kind != RefusalKind.SILENT)
         Journal.i(
             TAG,
             "Serveur ${r.slot.entry.name} laissé au repos (${rest.refusals} refus de suite, ${r.kind.name})" +
@@ -155,7 +177,8 @@ internal class ServerTrials(private val rests: ServerRests, private val now: () 
 
     /** Kept logged in long enough: whatever it refused before is over, except a ban it announced. */
     private fun keptUs(id: String) {
-        if (rests[id]?.kind != RefusalKind.BANNED) rests.clear(id)
+        if (twins(id).none { it.kind == RefusalKind.BANNED }) clearRests(id)
+        resets.remove(id)
         doubtful.remove(id)
         cutShort.remove(id)
         said.remove(id)
@@ -163,6 +186,9 @@ internal class ServerTrials(private val rests: ServerRests, private val now: () 
 
     private companion object {
         const val TAG = "eMule serveur"
+
+        /** Resets in a row held against the server. */
+        const val RESETS_SURE = 3
 
         /** Doubtful closes counted at most: 2 minutes for each, 10 in all. */
         const val MAX_DOUBT = 4

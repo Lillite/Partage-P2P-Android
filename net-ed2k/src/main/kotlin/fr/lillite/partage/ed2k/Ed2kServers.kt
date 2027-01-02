@@ -338,7 +338,7 @@ internal class Ed2kServers(
     private fun nextServer(busy: Set<String>): ServerEntry? {
         val all = tcpCandidates()
         // SV-37: a server that refused us waits; one that was only silent is better than none at all
-        val c = all.filterNot { rests.resting(it.id, now()) }.ifEmpty { all.filter { rests[it.id]?.silent == true } }
+        val c = all.filterNot { trials.atRest(it.id) }.ifEmpty { all.filter { rests[it.id]?.silent == true } }
         // SV-13: a less safe server the user picked served for that link only (drop, restart).
         if (preferred?.let { list.isRiskyForAuto(it.id) } == true) preferred = null
         val usual = c.firstOrNull { usable(it, busy) }
@@ -709,7 +709,7 @@ internal class Ed2kServers(
      */
     private fun nextSecondary(always: List<ServerEntry>, auto: Boolean, extra: Boolean): ServerEntry? {
         val mine = slots.keys.mapNotNullTo(HashSet()) { endpoint(it) }
-        fun rested(id: String) = !recentlyFailed(id) && !rests.resting(id, now()) && !(extra && trials.justLeft(id))
+        fun rested(id: String) = !recentlyFailed(id) && !trials.atRest(id) && !(extra && trials.justLeft(id))
         fun free(e: ServerEntry) = e.id !in slots.keys && rested(e.id) && endpoint(e.id) !in mine
         val never = unwanted()
         always.firstOrNull { free(it) && endpoint(it.id) !in never }?.let { return it }
@@ -754,7 +754,7 @@ internal class Ed2kServers(
         all.filter { it.resting(t) && it.id in known }.sortedBy { it.id }
     }
 
-    private val trials = ServerTrials(rests, now)
+    private val trials = ServerTrials(rests, now, ::endpoint)
     private var lastSecondary = 0L
 
     /** SV-37: the user wants [id] tried again. */

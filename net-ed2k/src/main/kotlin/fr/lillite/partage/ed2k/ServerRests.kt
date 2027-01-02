@@ -54,8 +54,8 @@ data class ServerRest(
     val stopped: Boolean
         get() = kind == RefusalKind.BANNED || sure >= ServerRests.MAX_REFUSALS
 
-    /** It only gave no answer: worth a try when no other server is left. */
-    val silent: Boolean get() = kind == RefusalKind.SILENT && !stopped
+    /** It only gave no answer, and never said no: worth a try when no other server is left. */
+    val silent: Boolean get() = kind == RefusalKind.SILENT && sure == 0
 
     fun resting(t: Long): Boolean = stopped || t < until
 }
@@ -83,7 +83,14 @@ internal class ServerRests(private val file: File?) {
         val old = get(id)?.takeIf { it.stopped || t < it.until + LADDER.last() }
         if (old?.stopped == true) return old
         val n = (old?.refusals ?: 0) + 1
-        val rest = ServerRest(id, n, t + LADDER[(n - 1).coerceAtMost(if (sure || kind == RefusalKind.SILENT) LADDER.lastIndex else UNSURE_STEP)], kind, clean(said).ifEmpty { old?.said.orEmpty() }, (old?.sure ?: 0) + if (sure) 1 else 0)
+        val certain = (old?.sure ?: 0) + if (sure) 1 else 0
+        // what was already proven against it is not made lighter by a doubtful refusal
+        val last = when {
+            certain > 0 || kind == RefusalKind.SILENT -> LADDER.lastIndex
+            n > UNSURE_MANY -> UNSURE_STEP + 1
+            else -> UNSURE_STEP
+        }
+        val rest = ServerRest(id, n, t + LADDER[(n - 1).coerceAtMost(last)], kind, clean(said).ifEmpty { old?.said.orEmpty() }, certain)
         rests[id] = rest
         dirty = true
         return rest
@@ -125,8 +132,11 @@ internal class ServerRests(private val file: File?) {
         /** Refusals in a row after which the app stops trying by itself. */
         const val MAX_REFUSALS = 5
 
-        /** A refusal that may be the network's (a hotel Wi-Fi that answers for everybody) rests 30 minutes at most. */
+        /** A refusal that may be the network's (a hotel Wi-Fi that answers for everybody) rests 30 minutes at most... */
         private const val UNSURE_STEP = 1
+
+        /** ... and 2 hours after that many in a row: the network would have changed by then. */
+        private const val UNSURE_MANY = 6
         private const val MAX_KEPT = 2_000
         private val LADDER = longArrayOf(2 * 60_000L, 30 * 60_000L, 2 * 3_600_000L, 24 * 3_600_000L)
 
