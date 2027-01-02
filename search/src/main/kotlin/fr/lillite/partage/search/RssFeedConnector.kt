@@ -30,6 +30,7 @@ class RssFeedConnector(private val rss: RssAutomation, private val now: () -> Lo
                 lastMillis = h.lastMillis,
                 itemCount = rss.items[f.url]?.size ?: h.items,
                 error = h.error,
+                verifyUrl = h.verifyUrl,
                 pausedUntil = if (paused > 0) t + paused * 60_000L else 0,
             )
         }

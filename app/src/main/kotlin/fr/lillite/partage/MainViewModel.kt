@@ -1231,12 +1231,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openVerification(url: String) {
         // LD-41: the app's page reaches the Internet only; an I2P site is never opened there
         if (fr.lillite.partage.search.I2pSites.isI2pUrl(url)) { _message.value = getApplication<Application>().getString(fr.lillite.partage.R.string.recherche_i2p_pas_de_page); return }
+        feedChecks.stop()
         _verify.value = url
     }
-    fun closeVerification() { _verify.value = null }
+    fun closeVerification() {
+        _verify.value = null
+        feedChecks.stop()
+    }
+
+    /** FX-28, FX-30: the checks the feeds of the Flux wait for, one site after the other. */
+    val feedChecks = FeedChecks(app) { _message.value = it }
+
+    fun verifyFeeds(checks: List<FeedCheck>) { _verify.value = feedChecks.start(checks) }
+
+    /** FX-30: leaves this site for later and opens the next one. */
+    fun skipVerification() { _verify.value = feedChecks.next() }
 
     /** The user passed the check: the site's cookies and the page's browser identity are kept, and the search runs again. */
     fun verificationDone(url: String, cookies: String?, userAgent: String) {
+        if (feedChecks.step.value != null) { _verify.value = feedChecks.passed(url, cookies, userAgent); return }
         _verify.value = null
         val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return
         if (cookies.isNullOrBlank()) { _message.value = appText(R.string.zf_mvm_aucun_cookie_recu, host); return }

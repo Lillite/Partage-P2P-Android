@@ -767,8 +767,10 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
         val followed = mutableKey != null && mutableKey in followedMutables
         val fluxOnly = mutableKey != null && !followed && settings.mutableLinks.any { it.key == mutableKey }
         Row(Modifier.fillMaxWidth().combinedClickableCompat { open(s.id) }.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            BadgedBox(badge = { unreadBy[s.id]?.takeIf { it > 0 }?.let { Badge { Text(if (it > 999) "999+" else it.toString()) } } }) {
+            // FX-32: the count under the network's name: on its corner, it hid the name and ran over the next lines
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(s.network.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                unreadBy[s.id]?.takeIf { it > 0 }?.let { Badge { Text(if (it > 999) "999+" else it.toString()) } }
             }
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
@@ -805,6 +807,7 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                 }
+                FeedVerifyButton(vm, s)
             }
             var menu by remember { mutableStateOf(false) }
             Box {
@@ -842,6 +845,7 @@ private fun FeedSourcesTab(vm: MainViewModel, model: FeedModel, manage: () -> Un
                 )
             }
         }
+        item(key = "verifications") { FeedVerifyAll(vm, sources) }
         // DG-21: the ready-made feeds, theme by theme
         item(key = "recommandes") { RecommendedFeeds(vm, model, sources.map { it.id }.toSet()) }
         settings.folders.forEachIndexed { i, folder ->

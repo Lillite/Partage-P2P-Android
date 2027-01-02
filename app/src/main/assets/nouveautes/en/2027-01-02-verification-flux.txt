@@ -1,0 +1,6 @@
+## 2027-01-02
+# Feeds: pass a site's check on the spot
+- A feed held by a check (Cloudflare, captcha) has its "Pass the check" button, and is read again as soon as you return
+- Several sites waiting: one button opens them one after the other, and a site can be skipped
+- The app says when a site asks for the check again right after
+- The unread count no longer covers the network's name in the list of feeds

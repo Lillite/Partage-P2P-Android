@@ -361,7 +361,10 @@ internal fun Root(vm: MainViewModel) {
     val addRequest by vm.addRequest.collectAsState()
     if (started) heldWhileLocked(addRequest) { it.token }?.let { AddTorrentScreen(vm, it) }
     val verify by vm.verify.collectAsState()
-    if (started) heldWhileLocked(verify)?.let { url -> fr.lillite.partage.ui.SiteVerificationDialog(vm, url, vm::verificationDone, vm::closeVerification) }
+    if (started) heldWhileLocked(verify)?.let { url ->
+        // one page per site: the next one of a series starts afresh
+        androidx.compose.runtime.key(url) { fr.lillite.partage.ui.SiteVerificationDialog(vm, url, vm::verificationDone, vm::closeVerification) }
+    }
     val siteSettings by vm.siteSettings.collectAsState()
     if (started) heldWhileLocked(siteSettings)?.let { id -> fr.lillite.partage.ui.SiteSettingsDialog(vm, id, vm::closeSiteSettings) }
     val openChat by vm.openChat.collectAsState()

@@ -79,6 +79,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                         onDone(page, CookieManager.getInstance().getCookie(page), agent[0])
                     }) { Text(appText(R.string.ui_sitesscreen_fini)) }
                 }
+                FeedCheckStep(vm)
                 // the site's address on a line of its own: always readable before typing a password
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
