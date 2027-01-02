@@ -8,7 +8,8 @@ import java.io.File
 import java.net.InetAddress
 
 /**
- * VT-M5: aMule, with its usual settings, against the very sources of [BancVitesseEmuleTest]. Only with
+ * VT-M5: aMule, with its usual settings, against the sources of [BancVitesseEmuleTest], which greet it as a real eMule and, like one, never send a
+ * block twice over a connection ([Envoi.named]). Only with
  * BANCS_COMPARAISON=1 (performances.yml, on Mondays), where aMule is installed. Nothing is refused here:
  * the gaps are published, and one against the app becomes a line of the plan.
  */
