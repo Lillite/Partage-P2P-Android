@@ -78,6 +78,9 @@ internal class SitePage(url: String) {
     /** The sites another way was already looked for. */
     private val looked = HashSet<String>()
 
+    /** Counts the fresh starts (see [fresh]). */
+    private var round = 0
+
     /** Counts the failures, for [findOtherWay] to be called after each. */
     private var failures by mutableIntStateOf(0)
 
@@ -90,6 +93,7 @@ internal class SitePage(url: String) {
 
     /** Asked again, and not on its way yet: what the engine draws meanwhile is still the old page. */
     private var awaited = false
+    private var loads = 0
 
     /** Another way to the site is being looked for. */
     var searching by mutableStateOf(false)
@@ -101,9 +105,16 @@ internal class SitePage(url: String) {
     fun open(view: WebView) {
         this.view = view
         // a new view after the VPN rule held everything: what was tried before no longer says anything
-        looked.clear()
+        fresh()
         hidden = false
         load()
+    }
+
+    /** Nothing was tried yet: a search still under way from before no longer counts. */
+    private fun fresh() {
+        looked.clear()
+        direct = null
+        round++
     }
 
     /** From shouldInterceptRequest, on any thread: a new page is on its way. */
@@ -123,14 +134,11 @@ internal class SitePage(url: String) {
         if (request.isForMainFrame) heading = siteOf(request.url.toString())
     }
 
-    /** A page took the place of the one before. */
+    /** A page took the place of the one before: it is drawn, or loaded in full. */
     fun drawn() {
-        if (failure == null && !awaited) hidden = false
-    }
-
-    /** A page is loaded in full (for an engine that said nothing of the two steps before). */
-    fun finished() {
-        if (failure == null) hidden = false
+        if (failure != null || awaited || !hidden) return
+        hidden = false
+        view?.settings?.offscreenPreRaster = false
     }
 
     fun failed(request: WebResourceRequest, error: WebResourceError) {
@@ -168,6 +176,8 @@ internal class SitePage(url: String) {
         if (site in tunnel?.sites.orEmpty()) leaveRelay()
         searching = site !in looked
         hidden = true
+        // drawn even out of sight: that is how the next page tells that it may be shown
+        view?.settings?.offscreenPreRaster = true
         failures++
         Journal.w("Page web", "Page d'un site pas ouverte : ${cause.name} $code")
     }
@@ -182,8 +192,9 @@ internal class SitePage(url: String) {
             searching = false
             return
         }
+        val during = round
         val other = withContext(Dispatchers.IO) { runCatching { dns.otherWay(f.site) }.getOrDefault(false) }
-        looked += f.site
+        if (during == round) looked += f.site
         if (failure == f) failure = f.copy(blocked = other, oldEngine = other && !SiteProxy.available)
         // a page closed meanwhile must not leave a relay behind: from here to its owner, nothing is given up half-way
         if (other && failure?.site == f.site && mayRelay()) withContext(NonCancellable) {
@@ -224,7 +235,7 @@ internal class SitePage(url: String) {
 
     /** « Réessayer »: everything from the start, the other way included. */
     fun retry() {
-        looked.clear()
+        fresh()
         load()
     }
 
@@ -234,6 +245,9 @@ internal class SitePage(url: String) {
         awaited = true
         heading = siteOf(target)
         v.loadUrl(target)
+        // (a page the site keeps on the phone is not asked of the network: it would never be seen on its way)
+        val asked = ++loads
+        v.postDelayed({ if (asked == loads) awaited = false }, ON_ITS_WAY_MS)
     }
 
     fun released() { view = null }
@@ -247,11 +261,11 @@ internal class SitePage(url: String) {
     private fun leaveRelay() {
         tunnel?.let(SiteProxy::leave)
         tunnel = null
-        direct = null
     }
 
     internal companion object {
         private const val HTTPS = 443
+        private const val ON_ITS_WAY_MS = 2_000L
 
         /** Replaced by the tests: what encrypted DNS knows, and the relay to some sites. */
         @VisibleForTesting var dns: FallbackDns = Http.dns

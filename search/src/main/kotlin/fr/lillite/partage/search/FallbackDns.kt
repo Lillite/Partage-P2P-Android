@@ -100,8 +100,10 @@ class FallbackDns(
         if (phone.isEmpty()) return true
         fun kind(a: InetAddress) = a.address.size
         val comparable = known.filter { k -> phone.any { kind(it) == kind(k) } }
+        // a site on IPv6 only, and a false IPv4 address for the phone
+        if (comparable.isEmpty()) return phone.all { it is Inet4Address }
         val seen = phone.map { it.hostAddress }.toSet()
-        return comparable.isNotEmpty() && comparable.none { it.hostAddress in seen }
+        return comparable.none { it.hostAddress in seen }
     }
 
     /**
@@ -112,7 +114,12 @@ class FallbackDns(
         if (neverAsked(hostname)) return refused(hostname)
         val kept = cache[hostname]
         if (kept != null && clock() < kept.second) return kept.first
-        val found = ask(hostname) ?: return kept?.first ?: throw UnknownHostException(Texts.get("search.dns.notFound", hostname))
+        val found = ask(hostname)
+        if (found == null) {
+            val old = kept?.first ?: throw UnknownHostException(Texts.get("search.dns.notFound", hostname))
+            cache[hostname] = old to clock() + 60_000L // not asked again for each picture of the page
+            return old
+        }
         cache[hostname] = found.addresses to clock() + found.ttl
         return found.addresses
     }

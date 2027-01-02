@@ -24,7 +24,7 @@ data class FeedCheck(val host: String, val url: String, val name: String, val fe
             .mapNotNull { s ->
                 // LD-41: the app's page reaches the Internet only
                 val url = s.verifyUrl?.takeIf { !I2pSites.isI2pUrl(it) } ?: return@mapNotNull null
-                val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return@mapNotNull null
+                val host = fr.lillite.partage.search.siteOf(url) ?: return@mapNotNull null
                 Triple(SiteAccess.key(host), url, s)
             }
             .groupBy { it.first }
@@ -89,7 +89,7 @@ class FeedChecks(private val app: PartageApp, private val say: (String) -> Unit)
      */
     fun passed(url: String, cookies: String?, userAgent: String): String? {
         val check = _step.value?.check ?: return null
-        val end = runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { !cookies.isNullOrBlank() }
+        val end = fr.lillite.partage.search.siteOf(url)?.takeIf { !cookies.isNullOrBlank() }
         val own = CookieManager.getInstance().getCookie(check.url)?.takeIf { it.isNotBlank() }
         end?.let { SiteAccess.save(it, cookies.orEmpty(), userAgent) }
         own?.let { SiteAccess.save(check.host, it, userAgent) }

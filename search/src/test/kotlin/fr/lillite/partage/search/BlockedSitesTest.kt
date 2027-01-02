@@ -58,18 +58,22 @@ class BlockedSitesTest {
 
     /** DG-72: a site that is merely down is not « blocked » because the phone has no IPv6 or got one address out of two. */
     @Test fun theSamePlaceSeenDifferentlyIsNotABlock() {
-        fun asked(vararg phone: String): Boolean = MockWebServer().use { doh ->
+        fun told(v4: String, phone: List<String>): Boolean = MockWebServer().use { doh ->
             doh.dispatcher = object : mockwebserver3.Dispatcher() {
                 override fun dispatch(request: mockwebserver3.RecordedRequest) = MockResponse.Builder()
-                    .body(if (request.url.queryParameter("type") == "A") dohAnswer("203.0.113.7") else dohAnswer("2001:db8::7", 28)).build()
+                    .body(if (request.url.queryParameter("type") == "A") v4 else dohAnswer("2001:db8::7", 28)).build()
             }
             doh.start()
             FallbackDns(listOf(doh.url("/dns-query").toString()), Dns { phone.map(InetAddress::getByName) }).otherWay("site.example")
         }
+        fun asked(vararg phone: String) = told(dohAnswer("203.0.113.7"), phone.toList())
+        fun askedV6(phone: String) = told("""{"Status":0}""", listOf(phone))
         assertFalse("IPv4 only", asked("203.0.113.7"))
         assertFalse("IPv6 only", asked("2001:db8::7"))
         assertFalse("one address in common", asked("203.0.113.8", "203.0.113.7"))
         assertTrue("another server", asked("192.0.2.9"))
+        assertTrue("a site on IPv6 only", askedV6("192.0.2.9"))
+        assertFalse("a site on IPv6 only, unchanged", askedV6("2001:db8::7"))
     }
 
     /** DG-72: a page left open for long still goes to the site, not to the operator's server. */

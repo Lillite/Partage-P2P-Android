@@ -164,7 +164,7 @@ fun SiteVerificationDialog(vm: MainViewModel, url: String, onDone: (url: String,
                             override fun onPageCommitVisible(view: WebView, u: String?) = page.drawn()
                             override fun onPageFinished(view: WebView, u: String?) {
                                 look.finished(u)
-                                page.finished()
+                                page.drawn()
                                 u?.let { current = it }
                             }
                         }

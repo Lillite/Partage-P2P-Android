@@ -111,11 +111,11 @@ class PageSiteEchecTest {
     private fun commande(texte: String) =
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(texte)).use { it.readBytes() }
 
-    private fun site(port: Int = 0, demandes: MutableList<String> = ArrayList()) = MockWebServer().also { s ->
+    private fun site(port: Int = 0, demandes: MutableList<String> = ArrayList(), page: String = PAGE) = MockWebServer().also { s ->
         s.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.url.encodedPath != "/favicon.ico") demandes += request.url.toString()
-                return MockResponse.Builder().setHeader("Content-Type", "text/html").body(PAGE).build()
+                return MockResponse.Builder().setHeader("Content-Type", "text/html").body(page).build()
             }
         }
         s.start(ici, port)
@@ -239,6 +239,24 @@ class PageSiteEchecTest {
         attendre("nouvel essai en cours") { demandes.isNotEmpty() && !visible(R.string.page_site_refusee) }
         assertEquals("GET / HTTP/1.1", demandes.first())
         assertEquals("page d'erreur visible", listOf(View.INVISIBLE), pagesWeb().map { it.visibility })
+    }
+
+    /** DG-74 : après un échec, la bonne page se montre dès qu'elle est dessinée, même si une de ses images ne répond jamais. */
+    @Test
+    fun bonnePageMontreeSansAttendreSesImages() {
+        val port = MockWebServer().let { s ->
+            s.start(ici, 0)
+            s.port.also { s.close() }
+        }
+        ouvrir("http://$HOTE:$port/")
+        attendre("échec dit") { visible(R.string.page_site_refusee) }
+        val muet = ServerSocket(0, 10, ici) // takes the picture's request, never answers
+        fermer += muet::close
+        val demandes = Collections.synchronizedList(ArrayList<String>())
+        site(port, demandes, PAGE.replace("</body>", "<img src='http://$HOTE:${muet.localPort}/image.png'></body>"))
+        toucher(R.string.page_site_reessayer)
+        attendre("page demandée") { demandes.isNotEmpty() }
+        verifierLeHautDeLaPage()
     }
 
     /** The web pages of every window of the app. */

@@ -1260,7 +1260,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun verificationDone(url: String, cookies: String?, userAgent: String) {
         if (feedChecks.step.value != null) { _verify.value = feedChecks.passed(url, cookies, userAgent); return }
         _verify.value = null
-        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: return
+        val host = fr.lillite.partage.search.siteOf(url) ?: return
         if (cookies.isNullOrBlank()) { _message.value = appText(R.string.zf_mvm_aucun_cookie_recu, host); return }
         fr.lillite.partage.search.SiteAccess.save(host, cookies, userAgent)
         _message.value = appText(R.string.zf_mvm_acces_enregistre, host)
